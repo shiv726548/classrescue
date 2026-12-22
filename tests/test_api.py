@@ -84,6 +84,15 @@ def test_auth_required_and_cookie_flags(client: TestClient):
     assert "secure" not in set_cookie.split(";")
     assert client.get("/api/state").status_code == 200
 
+    # Logout ends the server-side session even if the old cookie were replayed
+    old_cookie = res.cookies.get("classrescue_session")
+    out = client.post("/api/logout")
+    assert out.status_code == 200
+    assert out.json() == {"authenticated": False}
+    assert client.get("/api/state").status_code == 401
+    client.cookies.set("classrescue_session", old_cookie)
+    assert client.get("/api/state").status_code == 401
+
 
 def test_secure_cookie_enforced_outside_localhost(monkeypatch):
     monkeypatch.setenv("ACCESS_CODE", "test-coord-code")

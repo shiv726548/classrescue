@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { ShieldCheck, Lock, Loader2, AlertCircle } from "lucide-react";
+import { ShieldCheck, Lock, Loader2, AlertCircle, Eye, EyeOff } from "lucide-react";
 
 export default function LoginScreen({ onLogin }) {
   const [code, setCode] = useState("");
+  const [showCode, setShowCode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -56,14 +57,27 @@ export default function LoginScreen({ onLogin }) {
               />
               <input
                 id="access-code"
-                type="password"
+                type={showCode ? "text" : "password"}
                 autoComplete="current-password"
                 autoFocus
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 placeholder="Enter access code"
-                className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 transition"
+                className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 transition"
               />
+              <button
+                type="button"
+                onClick={() => setShowCode((v) => !v)}
+                aria-label={showCode ? "Hide access code" : "Show access code"}
+                aria-pressed={showCode}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 transition"
+              >
+                {showCode ? (
+                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
             </div>
           </div>
 

@@ -33,6 +33,10 @@ export function login(accessCode) {
   });
 }
 
+export function logout() {
+  return request("/api/logout", { method: "POST" });
+}
+
 export function fetchState() {
   return request("/api/state", { method: "GET" });
 }

@@ -42,7 +42,7 @@ const STATUS_META = {
   },
 };
 
-function ClassCard({ entry, isPreviewAffected }) {
+function ClassCard({ entry, isPreviewAffected, isRecentlyChanged }) {
   const meta = STATUS_META[entry.status] || STATUS_META.unchanged;
   const StatusIcon = meta.Icon;
   const teacherChanged = entry.teacher !== entry.orig_teacher;
@@ -53,7 +53,7 @@ function ClassCard({ entry, isPreviewAffected }) {
     <article
       className={`rounded-xl border p-3.5 shadow-sm transition ${meta.card} ${
         isPreviewAffected ? "ring-2 ring-indigo-400 ring-offset-1" : ""
-      }`}
+      } ${isRecentlyChanged ? "animate-soft-highlight" : ""}`}
       aria-label={`${entry.class_name} ${entry.subject}, ${meta.label}`}
     >
       <div className="flex items-start justify-between gap-2 mb-2">
@@ -134,8 +134,10 @@ export default function TimetableGrid({
   extraAvailability,
   unavailability,
   previewAffectedIds = [],
+  recentlyChangedIds = [],
 }) {
   const affectedSet = new Set(previewAffectedIds);
+  const recentSet = new Set(recentlyChangedIds);
 
   const teacherUnavailEntries = Object.entries(unavailability?.teachers || {});
   const roomUnavailEntries = Object.entries(unavailability?.rooms || {});
@@ -207,6 +209,7 @@ export default function TimetableGrid({
                               key={entry.id}
                               entry={entry}
                               isPreviewAffected={affectedSet.has(entry.id)}
+                              isRecentlyChanged={recentSet.has(entry.id)}
                             />
                           ))}
                         </div>

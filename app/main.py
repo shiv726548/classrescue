@@ -33,6 +33,7 @@ from app.security import (
     SECURITY_HEADERS,
     SESSION_COOKIE_NAME,
     SecurityConfig,
+    clear_session_cookie,
     client_ip,
     new_session_id,
     set_session_cookie,
@@ -66,6 +67,9 @@ class StateResponse(StrictModel):
     authenticated: bool = True
     version: int
     can_undo: bool
+    ai_enabled: bool = False
+    ai_model: str = "gemini-3.5-flash-lite"
+    signed_in_user: str = "Coordinator"
     slots: list[str]
     slot_labels: dict[str, str]
     classes: list[str]
@@ -108,9 +112,14 @@ def _serialize_state(state: SessionState) -> StateResponse:
         from app.notice import build_notice
 
         last_notice = build_notice(state.history[0].changes)
+    ai_enabled = bool(os.getenv("GEMINI_API_KEY", "").strip())
+    ai_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
     return StateResponse(
         version=state.version,
         can_undo=len(state.undo_stack) > 0,
+        ai_enabled=ai_enabled,
+        ai_model=ai_model,
+        signed_in_user="Coordinator",
         slots=list(SLOTS),
         slot_labels=dict(SLOT_LABELS),
         classes=["SY-A", "SY-B"],
@@ -161,7 +170,7 @@ def create_app() -> FastAPI:
     def require_session(request: Request) -> str:
         token = request.cookies.get(SESSION_COOKIE_NAME)
         sid = verify_session_cookie(token, cfg.secret_key)
-        if not sid:
+        if not sid or not store.exists(sid):
             raise HTTPException(status_code=401, detail="Authentication required.")
         return sid
 
@@ -185,6 +194,15 @@ def create_app() -> FastAPI:
         store.get_or_create(sid)
         set_session_cookie(response, sid, cfg, request=request)
         return {"authenticated": True}
+
+    @app.post("/api/logout")
+    async def logout(request: Request, response: Response):
+        token = request.cookies.get(SESSION_COOKIE_NAME)
+        sid = verify_session_cookie(token, cfg.secret_key)
+        if sid:
+            store.delete_session(sid)
+        clear_session_cookie(response, cfg, request=request)
+        return {"authenticated": False}
 
     @app.get("/api/state", response_model=StateResponse)
     async def get_state(session_id: str = Depends(require_session)):

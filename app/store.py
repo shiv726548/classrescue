@@ -54,6 +54,9 @@ class SessionStore:
         self.max_sessions = max_sessions
         self._sessions: OrderedDict[str, SessionState] = OrderedDict()
 
+    def exists(self, session_id: str) -> bool:
+        return session_id in self._sessions
+
     def get_or_create(self, session_id: str) -> SessionState:
         state = self._sessions.get(session_id)
         if state is not None:
@@ -156,3 +159,6 @@ class SessionStore:
         state.previews.clear()
         state.version += 1
         return state
+
+    def delete_session(self, session_id: str) -> None:
+        self._sessions.pop(session_id, None)

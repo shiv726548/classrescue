@@ -101,6 +101,24 @@ def set_session_cookie(
     )
 
 
+def clear_session_cookie(
+    response: Response, cfg: SecurityConfig, request: Request | None = None
+) -> None:
+    if cfg.cookie_secure:
+        secure = True
+    elif request is not None:
+        secure = not is_localhost_request(request)
+    else:
+        secure = True
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=secure,
+        samesite="strict",
+    )
+
+
 class RateLimiter:
     """Simple in-memory sliding-window rate limiter keyed by client IP."""
 
