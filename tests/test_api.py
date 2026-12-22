@@ -5,11 +5,13 @@ from fastapi.testclient import TestClient
 
 
 @pytest.fixture()
-def client(monkeypatch):
+def client(monkeypatch, tmp_path):
     monkeypatch.setenv("ACCESS_CODE", "test-coord-code")
     monkeypatch.setenv("SECRET_KEY", "test-secret-key-at-least-32-chars-long")
     monkeypatch.setenv("COOKIE_SECURE", "false")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("SQLITE_PATH", str(tmp_path / "test_users.db"))
 
     from app.main import create_app
 
@@ -94,10 +96,12 @@ def test_auth_required_and_cookie_flags(client: TestClient):
     assert client.get("/api/state").status_code == 401
 
 
-def test_secure_cookie_enforced_outside_localhost(monkeypatch):
+def test_secure_cookie_enforced_outside_localhost(monkeypatch, tmp_path):
     monkeypatch.setenv("ACCESS_CODE", "test-coord-code")
     monkeypatch.setenv("SECRET_KEY", "test-secret-key-at-least-32-chars-long")
     monkeypatch.setenv("COOKIE_SECURE", "false")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("SQLITE_PATH", str(tmp_path / "prod_users.db"))
     from app.main import create_app
 
     prod_client = TestClient(create_app(), base_url="https://classrescue.example.com")
@@ -107,6 +111,131 @@ def test_secure_cookie_enforced_outside_localhost(monkeypatch):
     assert "secure" in flags
     assert "httponly" in flags
     assert "samesite=strict" in flags
+
+
+def test_all_data_endpoints_blocked_unauthenticated(client: TestClient):
+    assert client.get("/api/state").status_code == 401
+    assert client.post("/api/message", json={"message": "Patil sir is absent"}).status_code == 401
+    assert client.post("/api/apply", json={"preview_id": "fake"}).status_code == 401
+    assert client.post("/api/undo").status_code == 401
+    assert client.post("/api/reset").status_code == 401
+
+
+def test_signup_argon2_duplicate_wrong_password_and_logout(client: TestClient):
+    from app.db import UserDatabase
+
+    # Wrong invite code blocked
+    bad_inv = client.post(
+        "/api/signup",
+        json={
+            "name": "Alice",
+            "email": "alice@college.edu",
+            "password": "password123",
+            "confirm_password": "password123",
+            "invite_code": "wrong-invite",
+        },
+    )
+    assert bad_inv.status_code == 403
+
+    # Mismatched password blocked
+    bad_match = client.post(
+        "/api/signup",
+        json={
+            "name": "Alice",
+            "email": "alice@college.edu",
+            "password": "password123",
+            "confirm_password": "password999",
+            "invite_code": "test-coord-code",
+        },
+    )
+    assert bad_match.status_code == 400
+
+    # Short password rejected by Pydantic
+    bad_len = client.post(
+        "/api/signup",
+        json={
+            "name": "Alice",
+            "email": "alice@college.edu",
+            "password": "short",
+            "confirm_password": "short",
+            "invite_code": "test-coord-code",
+        },
+    )
+    assert bad_len.status_code == 422
+
+    # Valid signup
+    ok = client.post(
+        "/api/signup",
+        json={
+            "name": "Alice Coord",
+            "email": "Alice@College.edu",
+            "password": "strongpassword123",
+            "confirm_password": "strongpassword123",
+            "invite_code": "test-coord-code",
+        },
+    )
+    assert ok.status_code == 200
+    assert ok.json()["authenticated"] is True
+    state = client.get("/api/state")
+    assert state.status_code == 200
+    assert state.json()["signed_in_user"] == "Alice Coord"
+
+    # Password stored as Argon2 hash (never plaintext)
+    db = UserDatabase()
+    stored_hash = db.get_password_hash_for_email("alice@college.edu")
+    assert stored_hash is not None
+    assert stored_hash.startswith("$argon2")
+    assert "strongpassword123" not in stored_hash
+
+    # Duplicate email (case-insensitive) rejected
+    dup = client.post(
+        "/api/signup",
+        json={
+            "name": "Alice Two",
+            "email": "alice@college.edu",
+            "password": "anotherpassword123",
+            "confirm_password": "anotherpassword123",
+            "invite_code": "test-coord-code",
+        },
+    )
+    assert dup.status_code == 409
+
+    # Logout ends session
+    assert client.post("/api/logout").status_code == 200
+    assert client.get("/api/state").status_code == 401
+
+    # Wrong password rejected
+    wrong_pw = client.post(
+        "/api/login",
+        json={"email": "alice@college.edu", "password": "wrongpassword"},
+    )
+    assert wrong_pw.status_code == 401
+
+    # Valid email/password login succeeds
+    good_login = client.post(
+        "/api/login",
+        json={"email": "alice@college.edu", "password": "strongpassword123"},
+    )
+    assert good_login.status_code == 200
+    assert client.get("/api/state").json()["signed_in_user"] == "Alice Coord"
+
+
+def test_signup_rate_limiting(client: TestClient):
+    codes = []
+    for i in range(11):
+        codes.append(
+            client.post(
+                "/api/signup",
+                json={
+                    "name": "User",
+                    "email": f"u{i}@college.edu",
+                    "password": "password123",
+                    "confirm_password": "password123",
+                    "invite_code": "wrong",
+                },
+            ).status_code
+        )
+    assert codes[-1] == 429
 
 
 def test_rejects_unknown_fields_and_long_messages(client: TestClient):

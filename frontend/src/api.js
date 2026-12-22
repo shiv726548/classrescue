@@ -16,20 +16,43 @@ async function request(path, options = {}) {
   }
 
   if (!res.ok) {
-    const err = new Error(
-      (data && typeof data.detail === "string" && data.detail) ||
-        `Request failed (${res.status})`
-    );
+    let message = `Request failed (${res.status})`;
+    if (data && typeof data.detail === "string") {
+      message = data.detail;
+    } else if (data && Array.isArray(data.detail) && data.detail[0]?.msg) {
+      message = data.detail[0].msg;
+    }
+    const err = new Error(message);
     err.status = res.status;
     throw err;
   }
   return data;
 }
 
-export function login(accessCode) {
+export function loginWithEmail(email, password) {
+  return request("/api/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function loginWithAccessCode(accessCode) {
   return request("/api/login", {
     method: "POST",
     body: JSON.stringify({ access_code: accessCode }),
+  });
+}
+
+export function signupAccount({ name, email, password, confirmPassword, inviteCode }) {
+  return request("/api/signup", {
+    method: "POST",
+    body: JSON.stringify({
+      name,
+      email,
+      password,
+      confirm_password: confirmPassword,
+      invite_code: inviteCode,
+    }),
   });
 }
 

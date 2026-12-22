@@ -11,6 +11,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
+from app.db import (
+    DuplicateEmailError,
+    InvalidCredentialsError,
+    UserDatabase,
+    is_valid_email,
+)
 from app.models import (
     HistoryItem,
     LABS,
@@ -52,7 +58,17 @@ logger = logging.getLogger("classrescue")
 
 
 class LoginRequest(StrictModel):
-    access_code: str = Field(..., min_length=1, max_length=128)
+    access_code: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    email: Optional[str] = Field(default=None, min_length=3, max_length=254)
+    password: Optional[str] = Field(default=None, min_length=1, max_length=128)
+
+
+class SignupRequest(StrictModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=8, max_length=128)
+    confirm_password: str = Field(..., min_length=8, max_length=128)
+    invite_code: str = Field(..., min_length=1, max_length=128)
 
 
 class MessageRequest(StrictModel):
@@ -119,7 +135,7 @@ def _serialize_state(state: SessionState) -> StateResponse:
         can_undo=len(state.undo_stack) > 0,
         ai_enabled=ai_enabled,
         ai_model=ai_model,
-        signed_in_user="Coordinator",
+        signed_in_user=state.user_name or "Coordinator",
         slots=list(SLOTS),
         slot_labels=dict(SLOT_LABELS),
         classes=["SY-A", "SY-B"],
@@ -140,7 +156,9 @@ def _serialize_state(state: SessionState) -> StateResponse:
 def create_app() -> FastAPI:
     cfg = _load_security_config()
     store = SessionStore()
+    user_db = UserDatabase()
     login_limiter = RateLimiter(max_requests=10, window_seconds=60)
+    signup_limiter = RateLimiter(max_requests=10, window_seconds=60)
     message_limiter = RateLimiter(max_requests=30, window_seconds=60)
 
     # Disable Swagger / ReDoc / OpenAPI schema exposure
@@ -178,6 +196,40 @@ def create_app() -> FastAPI:
     async def health():
         return {"status": "ok"}
 
+    @app.post("/api/signup")
+    async def signup(payload: SignupRequest, request: Request, response: Response):
+        ip = client_ip(request)
+        allowed, retry_after = signup_limiter.allow(ip)
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many signup attempts. Please wait and try again.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        clean_name = payload.name.strip()
+        if not clean_name:
+            raise HTTPException(status_code=400, detail="Full name is required.")
+        if not is_valid_email(payload.email):
+            raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+        if payload.password != payload.confirm_password:
+            raise HTTPException(status_code=400, detail="Passwords do not match.")
+        if not verify_access_code(payload.invite_code, cfg.access_code):
+            raise HTTPException(status_code=403, detail="Invalid invite code.")
+
+        try:
+            user = user_db.create_user(clean_name, payload.email, payload.password)
+        except DuplicateEmailError:
+            raise HTTPException(
+                status_code=409, detail="An account with this email already exists."
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+        sid = new_session_id()
+        store.create_session(sid, user_name=user.name, user_email=user.email)
+        set_session_cookie(response, sid, cfg, request=request)
+        return {"authenticated": True, "user": {"name": user.name, "email": user.email}}
+
     @app.post("/api/login")
     async def login(payload: LoginRequest, request: Request, response: Response):
         ip = client_ip(request)
@@ -188,12 +240,39 @@ def create_app() -> FastAPI:
                 detail="Too many login attempts. Please wait and try again.",
                 headers={"Retry-After": str(retry_after)},
             )
-        if not verify_access_code(payload.access_code, cfg.access_code):
-            raise HTTPException(status_code=401, detail="Invalid access code.")
+
+        has_code = payload.access_code is not None
+        has_email_pw = payload.email is not None or payload.password is not None
+
+        if has_code and has_email_pw:
+            raise HTTPException(
+                status_code=400,
+                detail="Use either email and password or access code, not both.",
+            )
+
+        if has_code:
+            if not verify_access_code(payload.access_code or "", cfg.access_code):
+                raise HTTPException(status_code=401, detail="Invalid access code.")
+            sid = new_session_id()
+            store.create_session(sid, user_name="Coordinator", user_email=None)
+            set_session_cookie(response, sid, cfg, request=request)
+            return {"authenticated": True, "user": {"name": "Coordinator", "email": None}}
+
+        if not payload.email or not payload.password:
+            raise HTTPException(
+                status_code=400,
+                detail="Enter your email and password, or use an access code.",
+            )
+
+        try:
+            user = user_db.authenticate_user(payload.email, payload.password)
+        except InvalidCredentialsError:
+            raise HTTPException(status_code=401, detail="Invalid email or password.")
+
         sid = new_session_id()
-        store.get_or_create(sid)
+        store.create_session(sid, user_name=user.name, user_email=user.email)
         set_session_cookie(response, sid, cfg, request=request)
-        return {"authenticated": True}
+        return {"authenticated": True, "user": {"name": user.name, "email": user.email}}
 
     @app.post("/api/logout")
     async def logout(request: Request, response: Response):

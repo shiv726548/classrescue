@@ -3,10 +3,12 @@ import { Loader2, AlertCircle } from "lucide-react";
 import {
   applyPreview,
   fetchState,
-  login,
+  loginWithAccessCode,
+  loginWithEmail,
   logout,
   previewMessage,
   resetAll,
+  signupAccount,
   undoLast,
 } from "./api.js";
 import LoginScreen from "./components/LoginScreen.jsx";
@@ -37,6 +39,7 @@ function buildClarifiedMessage(original, chosen) {
 
 export default function App() {
   const [authStatus, setAuthStatus] = useState("checking"); // checking | anon | ok
+  const [signedOutBanner, setSignedOutBanner] = useState(false);
   const [state, setState] = useState(null);
   const [globalError, setGlobalError] = useState("");
   const [activeView, setActiveView] = useState("dashboard"); // dashboard | timetable | history | notices | help
@@ -87,8 +90,23 @@ export default function App() {
     loadState();
   }, [loadState]);
 
-  async function handleLogin(code) {
-    await login(code);
+  async function handleLoginEmail(email, password) {
+    await loginWithEmail(email, password);
+    setSignedOutBanner(false);
+    setActiveView("dashboard");
+    await loadState();
+  }
+
+  async function handleLoginCode(code) {
+    await loginWithAccessCode(code);
+    setSignedOutBanner(false);
+    setActiveView("dashboard");
+    await loadState();
+  }
+
+  async function handleSignup(payload) {
+    await signupAccount(payload);
+    setSignedOutBanner(false);
     setActiveView("dashboard");
     await loadState();
   }
@@ -200,6 +218,7 @@ export default function App() {
       setMessage("");
       setRecentlyChangedIds([]);
       setHeaderBusy(false);
+      setSignedOutBanner(true);
       setAuthStatus("anon");
     }
   }
@@ -214,7 +233,14 @@ export default function App() {
   }
 
   if (authStatus === "anon") {
-    return <LoginScreen onLogin={handleLogin} />;
+    return (
+      <LoginScreen
+        onLoginEmail={handleLoginEmail}
+        onLoginCode={handleLoginCode}
+        onSignup={handleSignup}
+        signedOut={signedOutBanner}
+      />
+    );
   }
 
   const activeNoticeText = preview?.solution?.notice_text || state?.last_notice_text || "";

@@ -15,3 +15,13 @@ services:
         value: gemini-3.5-flash-lite
       - key: COOKIE_SECURE
         value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: classrescue-db
+          property: connectionString
+
+databases:
+  - name: classrescue-db
+    plan: free
+    databaseName: classrescue
+    user: classrescue_user

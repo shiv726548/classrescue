@@ -45,6 +45,8 @@ class SessionState:
     undo_stack: list[Snapshot] = field(default_factory=list)
     previews: OrderedDict[str, PendingPreview] = field(default_factory=OrderedDict)
     version: int = 1
+    user_name: str = "Coordinator"
+    user_email: str | None = None
 
 
 class SessionStore:
@@ -53,6 +55,14 @@ class SessionStore:
     def __init__(self, max_sessions: int = MAX_SESSIONS) -> None:
         self.max_sessions = max_sessions
         self._sessions: OrderedDict[str, SessionState] = OrderedDict()
+
+    def create_session(
+        self, session_id: str, user_name: str = "Coordinator", user_email: str | None = None
+    ) -> SessionState:
+        state = self.get_or_create(session_id)
+        state.user_name = user_name
+        state.user_email = user_email
+        return state
 
     def exists(self, session_id: str) -> bool:
         return session_id in self._sessions

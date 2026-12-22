@@ -45,11 +45,13 @@ Extra availability: **Joshi** 10-12, **Deshmukh** 11-1, **Kulkarni** 12-1, **Roo
 ## Security Measures
 
 - **Refuses to start** if `ACCESS_CODE` or `SECRET_KEY` is missing.
-- **Access code** verified with `hmac.compare_digest`.
+- **User accounts & Argon2**: Email/password signup requires the coordinator invite code (`ACCESS_CODE`), stores users in SQLite locally (`classrescue.db`) or Postgres via `DATABASE_URL` on Render, and hashes passwords with **Argon2** (`argon2-cffi`). Passwords and keys are never logged.
+- **Access code backup login**: `ACCESS_CODE` verified with `hmac.compare_digest` (also used as the invite code for account creation).
 - **Signed session cookie** (`HttpOnly`, `SameSite=Strict`, HMAC-SHA256 signed with `SECRET_KEY`). `Secure` is always enabled on non-localhost hosts; it can only be disabled on `localhost` / `127.0.0.1` / `::1` via `COOKIE_SECURE=false`.
+- **Auth gate**: Every `/api/*` data endpoint requires a valid signed cookie matching an active server-side session (`/api/login`, `/api/signup`, `/api/logout`, and `/health` are the only open endpoints).
 - **Server-side in-memory session store** with LRU session cap, undo stack cap, history cap, and preview cap (single worker).
 - **Preview-before-apply**: `/api/apply` accepts only a `preview_id` and rejects stale or already-used previews (`409 Conflict`).
-- **Rate limiting** on `/api/login` (10 req/min/IP) and `/api/message` (30 req/min/client).
+- **Rate limiting** on `/api/login` (10 req/min/IP), `/api/signup` (10 req/min/IP), and `/api/message` (30 req/min/client).
 - **Strict input validation**: Pydantic `extra="forbid"` rejects unknown fields; messages capped at 300 chars.
 - **Prompt safety**: user messages are wrapped in `<untrusted_message>...</untrusted_message>` and treated strictly as data. `GEMINI_API_KEY` stays server-side only and is never logged.
 - **HTTP hardening**: same-origin only (no CORS), CSP, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `/docs` `/redoc` `/openapi.json` disabled, clean JSON 500 handler (no stack traces), zero `dangerouslySetInnerHTML`.
