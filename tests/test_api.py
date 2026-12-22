@@ -22,8 +22,9 @@ def _login(client: TestClient, code: str = "test-coord-code"):
 
 
 def test_refuses_to_start_without_secrets(monkeypatch):
-    monkeypatch.delenv("ACCESS_CODE", raising=False)
-    monkeypatch.delenv("SECRET_KEY", raising=False)
+    # Use empty strings so load_dotenv(override=False) in app.main does not re-populate from local .env
+    monkeypatch.setenv("ACCESS_CODE", "")
+    monkeypatch.setenv("SECRET_KEY", "")
     with pytest.raises(RuntimeError):
         from app.main import create_app
 
